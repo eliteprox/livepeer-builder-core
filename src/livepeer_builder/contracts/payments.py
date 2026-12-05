@@ -5,7 +5,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Literal
 
-from pydantic import Field, SecretStr, computed_field, field_validator
+from pydantic import Field, SecretStr, computed_field, field_validator, model_validator
 
 from livepeer_builder.contracts.access import IssuedKey
 from livepeer_builder.contracts.common import (
@@ -300,7 +300,8 @@ PRICE_RULE = "price must be 0, or from 1e-300 to below 1e300"
 # The ceilings livepeer-node's signer accepts (signer/service.go, checkMaxPrice): wei, per second for a live
 # payment or per request for a fixed one. Each unit the engine pays, and the payment type it is signed as.
 PAYMENT_CURRENCY = "wei"
-PAYMENT_TYPES_BY_UNIT = {"seconds": "live", "fixed": "fixed"}
+PAYMENT_TYPES_BY_UNIT = {"seconds": "live", "fixed": "fixed", "tokens": "tokens"}
+TOKEN_COMPONENTS = ("input_tokens", "output_tokens")
 
 
 def is_price(amount: Decimal) -> bool:
@@ -324,10 +325,13 @@ class NetworkRate(Contract):
 
     amount: Decimal  # livepeer-node's price: wei on-chain. PRICE_RULE, from any source
     currency: str  # "wei" on-chain
-    unit: str  # as advertised; the engine pays only "seconds" and "fixed"
+    unit: str  # as advertised; the engine pays "seconds", "fixed" and "tokens"
     # livepeer-node's price_usd: the runner's registered USD per the same unit. Not an engine conversion;
     # absent from go-livepeer orchestrators. The wei amount is what is paid.
     price_usd: Decimal | None = None
+    # Wei per input token and per output token. Required for unit "tokens", and only then.
+    # ``amount`` is the output rate, which is what a catalog range orders by first.
+    components: dict[str, Decimal] | None = None
     # who stated the rate; a field, so a later price oracle or operator override would be explicit
     source: Literal["orchestrator"] = "orchestrator"
 
@@ -345,12 +349,40 @@ class NetworkRate(Contract):
             value.strip().lower()
         )  # once, here: grouping, is_payable and the signer's ceiling all compare it
 
+    @model_validator(mode="after")
+    def _token_pair(self) -> "NetworkRate":
+        pair = self.components
+        if self.unit != "tokens":
+            if pair is not None:
+                raise ValueError("only a tokens rate has component prices")
+            return self
+        if pair is None or set(pair) != set(TOKEN_COMPONENTS):
+            raise ValueError("a tokens rate needs input_tokens and output_tokens")
+        if any(not is_price(pair[name]) or pair[name] <= 0 for name in TOKEN_COMPONENTS):
+            raise ValueError(PRICE_RULE)
+        if pair["output_tokens"] != self.amount:
+            raise ValueError("a tokens rate's amount is its output price")
+        return self
+
+
+def unspent_credit(signed: Decimal | None, metered: Decimal | None) -> Decimal | None:
+    """Ticket value signed but not debited. A missing figure is not zero, and is not a cost."""
+    if signed is None or metered is None:
+        return None
+    if signed < 0 or metered < 0:
+        raise ValueError(PRICE_RULE)
+    return signed - metered
+
 
 def payable_rate(info: "PriceInfo | None") -> NetworkRate | None:
     """The advertised price as a rate the catalog and the signer can use, or None when it cannot be paid."""
-    if info is None or info.price is None or not info.currency or not info.unit:
+    if info is None or not info.currency or not info.unit:
         return None
     try:
+        if info.unit.strip().lower() == "tokens":
+            return _token_rate(info)
+        if info.price is None:
+            return None
         return NetworkRate(
             amount=info.price,
             currency=info.currency,
@@ -359,3 +391,19 @@ def payable_rate(info: "PriceInfo | None") -> NetworkRate | None:
         )
     except ValueError:
         return None
+
+
+def _token_rate(info: "PriceInfo") -> NetworkRate:
+    prices = info.prices or {}
+    incoming = prices.get("input_tokens")
+    output = prices.get("output_tokens")
+    if incoming is None or output is None:
+        raise ValueError(PRICE_RULE)
+    usd_prices = info.prices_usd or {}
+    return NetworkRate(
+        amount=output,
+        currency=info.currency or "",
+        unit=info.unit or "",
+        price_usd=usd_prices.get("output_tokens", info.price_usd),
+        components={"input_tokens": incoming, "output_tokens": output},
+    )

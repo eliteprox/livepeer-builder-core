@@ -419,7 +419,11 @@ class Dispatcher:
         await self.finish(job, state, failure, None, attempts, claim=claim)
 
     async def _returned_inline(self, job: Job, reply: RunnerReply, attempts: Sequence[Attempt]) -> Job:
-        return await self.finish(job, "succeeded", None, _result_ref(reply), attempts)
+        ended = await self.finish(job, "succeeded", None, _result_ref(reply), attempts)
+        if reply.usage is None:
+            return ended
+        await self._store.set_usage(job.id, reply.usage)
+        return ended.model_copy(update={"usage": reply.usage})
 
     async def finish(
         self,

@@ -2,6 +2,7 @@
 
 import json
 from datetime import datetime
+from decimal import Decimal
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -266,11 +267,17 @@ class ResultRef(Contract):
 
 
 class MeasuredUsage(Contract):
-    """Work done, in units the capability defines. Retains its source and is never equated with cost."""
+    """Work done, in units the capability defines. Retains its source and is never equated with cost.
+
+    ``metered_wei`` is what the orchestrator debited for a token stream. It is not the network cost:
+    that stays the signed ticket value from the payment session log. The difference is unspent credit
+    (``payments.unspent_credit``), and a missing meter figure is never stored as zero.
+    """
 
     quantities: dict[str, int]
     source: Literal["app_reported", "engine_meter"]
     reported_at: datetime
+    metered_wei: Decimal | None = None
 
 
 class Job(Contract):
@@ -333,6 +340,7 @@ class RunnerReply(Contract):
     # whole reply. ``content`` is then all of it, or empty when it was longer than the caller keeps.
     size_bytes: int | None = Field(default=None, ge=0)
     sha256: str | None = None
+    usage: MeasuredUsage | None = None
 
 
 class JobResult(Contract):

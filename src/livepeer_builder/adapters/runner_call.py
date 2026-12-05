@@ -58,6 +58,13 @@ from livepeer_builder.adapters.signer_failures import (
     signer_message,
     unavailable_before_signing,
 )
+from livepeer_builder.adapters.token_funding import (
+    begin_funding,
+    finish_token_reply,
+    prepare_token_request,
+    sign_token_payment,
+    stop_funding,
+)
 from livepeer_builder.contracts import AttemptOutcome, CallTimings, NetworkRate, PaymentReason
 from livepeer_builder.errors import RunnerCallError
 from livepeer_builder.protocols import OnSigned
@@ -158,6 +165,7 @@ class PaidRequest:
         content_type: str = "application/json",
         headers: tuple[tuple[str, str], ...] = (),
         return_http_errors: bool = False,
+        max_context: int | None = None,
     ) -> None:
         self.url = url
         # A challenge may only send renewals and refreshes to the runner's own host or its orchestrator's.
@@ -177,6 +185,8 @@ class PaidRequest:
         self._retries = self._refreshes_left = max(0, retries)  # per call, each (#112, C1)
         self._events = events
         self._rate = rate
+        self._max_context, self._tokens, self.usage = max_context, None, None
+        prepare_token_request(self)
         self._payment_type = ""  # set by the first 402: a unit matters only when payment is asked for
         self._max_price = max_price(rate) if signer_url is not None else None
         self.identifying = False  # waiting on /sign-orchestrator-info: nothing signed, no runner asked
@@ -191,7 +201,9 @@ class PaidRequest:
                 finally:
                     await stop_funding(funding)
                     response.release()
-        return response.status, body, content_type_as_sent(response.raw_headers)
+        content_type = content_type_as_sent(response.raw_headers)
+        body, content_type = await finish_token_reply(self, body, content_type)
+        return response.status, body, content_type
 
     async def open(self, connect_timeout_s: float) -> "SdkRunnerStream":
         timeout = aiohttp.ClientTimeout(total=None, sock_connect=connect_timeout_s, sock_read=None)
@@ -267,7 +279,7 @@ class PaidRequest:
                     continue
                 sent[PAYMENT_HEADER] = signed.payment
                 sent[SEGMENT_HEADER] = signed.seg_creds or ""
-            funding = start_funding(payment) if self._payment_type == "live" else None
+            funding = begin_funding(self, payment)
             started = self._events.timer.start()
             try:
                 # As built, never re-normalized (#113, C3). A redirect would replay the payment headers.
@@ -363,6 +375,8 @@ class PaidRequest:
     async def _signer_answer(self, session: LivePaymentSession) -> GetPaymentResponse:
         started = self._events.timer.start()
         try:
+            if self._payment_type == "tokens":
+                return await sign_token_payment(self, session)
             return await session.get_payment()
         finally:  # the signer's answer alone: the store writes that follow a refusal are not signing
             self._events.timer.spent("signing", started)
@@ -484,17 +498,3 @@ def signer_error(error: LivepeerGatewayError, events: PaymentEvents) -> RunnerCa
     """The engine's account of a signer failure (``signer_failures.classify``, D58)."""
     kind, message, status, reason = classify(error, unknown=events.unknown)
     return events.error(kind, message, status_code=status, reason=reason)
-
-
-def start_funding(payment: LivePaymentSession | None) -> asyncio.Task[Any] | None:
-    return None if payment is None else asyncio.create_task(payment.run_payments())
-
-
-async def stop_funding(task: asyncio.Task[Any] | None) -> None:
-    """The funding's own cancellation is absorbed. A cancel of the caller still propagates."""
-    if task is None:
-        return
-    task.cancel()
-    await asyncio.wait([task])
-    if not task.cancelled():
-        task.exception()  # retrieved, so asyncio does not warn about it

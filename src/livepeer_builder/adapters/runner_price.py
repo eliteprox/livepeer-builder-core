@@ -34,7 +34,7 @@ from decimal import Decimal
 from typing import Any
 
 from livepeer_builder.contracts import NetworkRate
-from livepeer_builder.contracts.payments import PAYMENT_TYPES_BY_UNIT, signable
+from livepeer_builder.contracts.payments import PAYMENT_TYPES_BY_UNIT, is_price, signable
 from livepeer_builder.errors import RunnerCallError
 
 _PRICE_PADDING = Decimal("1.012")  # the signer refuses a ceiling below the price it is asked to pay
@@ -54,11 +54,24 @@ def max_price(rate: NetworkRate | None) -> dict[str, Any] | None:
     the signer refuses every ceiling in."""
     if rate is None or not signable(rate.amount, rate.currency, rate.unit):
         return None
+    if rate.unit == "tokens":
+        return _token_ceiling(rate)
     return {
         "price": float(rate.amount * _PRICE_PADDING),
         "currency": rate.currency,
         "unit": rate.unit,
     }
+
+
+def _token_ceiling(rate: NetworkRate) -> dict[str, Any] | None:
+    """The pair the signer checks, as ``Decimal`` digits. A binary float is never a token price."""
+    pair = rate.components
+    if pair is None:
+        return None
+    padded = {name: amount * _PRICE_PADDING for name, amount in pair.items()}
+    if any(not is_price(amount) or amount <= 0 for amount in padded.values()):
+        return None
+    return {"currency": rate.currency, "unit": rate.unit, "prices": padded}
 
 
 def no_ceiling(rate: NetworkRate | None) -> str:

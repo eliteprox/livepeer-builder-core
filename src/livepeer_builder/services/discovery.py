@@ -4,6 +4,7 @@ import asyncio
 import logging
 from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime, timedelta
+from decimal import Decimal
 
 from livepeer_builder.contracts import (
     ActorContext,
@@ -264,10 +265,17 @@ def _range(group: list[Runner], polled_at: datetime) -> tuple[ObservedRate, Obse
     ]
     if not rated:
         return None
-    cheapest = min(rated, key=lambda pair: pair[0].amount)
-    dearest = max(rated, key=lambda pair: pair[0].amount)
+    cheapest = min(rated, key=lambda pair: _rate_order(pair[0]))
+    dearest = max(rated, key=lambda pair: _rate_order(pair[0]))
     oldest = min(_known(stamp, polled_at)[0] for _, stamp in rated)
     return _observed(*cheapest, polled_at), _observed(*dearest, polled_at), oldest
+
+
+def _rate_order(rate: NetworkRate) -> tuple[Decimal, ...]:
+    """Token ranges order by output rate, then input rate. Every other unit orders by its amount."""
+    if rate.unit == "tokens" and rate.components is not None:
+        return (rate.components["output_tokens"], rate.components["input_tokens"])
+    return (rate.amount,)
 
 
 def _observed(rate: NetworkRate, stamp: datetime | None, polled_at: datetime) -> ObservedRate:

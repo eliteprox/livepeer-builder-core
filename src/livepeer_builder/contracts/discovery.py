@@ -53,6 +53,9 @@ class PriceInfo(Contract):
     price_usd: Decimal | None = None
     currency: str | None = None
     unit: str | None = None
+    # Token rates, wei and USD per token. Absent for a seconds or fixed price.
+    prices: dict[str, Decimal] | None = None
+    prices_usd: dict[str, Decimal] | None = None
 
 
 class Runner(Contract):
@@ -204,7 +207,7 @@ class Offering(Contract):
     rate_low: ObservedRate | None  # the range's currency and unit are the offering's; None: no rate
     rate_high: ObservedRate | None
     # missing: no rate (none advertised, or none readable), or the signer takes no ceiling in this currency
-    # and unit (only wei per seconds or fixed), so the engine does not pay it
+    # and unit (wei per seconds, fixed, or tokens), so the engine does not pay it
     rate_status: Literal["available", "missing"]
     # the snapshot is not fresh, or the oldest rate in the range is older than LPB_RATE_MAX_AGE_S
     stale: bool

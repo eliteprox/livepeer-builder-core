@@ -1602,8 +1602,19 @@
       },
       "MeasuredUsage": {
         "additionalProperties": false,
-        "description": "Work done, in units the capability defines. Retains its source and is never equated with cost.",
+        "description": "Work done, in units the capability defines. Retains its source and is never equated with cost.\n\n``metered_wei`` is what the orchestrator debited for a token stream. It is not the network cost:\nthat stays the signed ticket value from the payment session log. The difference is unspent credit\n(``payments.unspent_credit``), and a missing meter figure is never stored as zero.",
         "properties": {
+          "metered_wei": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metered Wei"
+          },
           "quantities": {
             "additionalProperties": {
               "type": "integer"
@@ -1695,6 +1706,20 @@
           "amount": {
             "title": "Amount",
             "type": "string"
+          },
+          "components": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Components"
           },
           "currency": {
             "title": "Currency",
@@ -1921,6 +1946,34 @@
               }
             ],
             "title": "Price Usd"
+          },
+          "prices": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prices"
+          },
+          "prices_usd": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prices Usd"
           },
           "unit": {
             "anyOf": [

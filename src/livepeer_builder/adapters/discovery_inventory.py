@@ -186,7 +186,22 @@ def _price_info(value: object) -> PriceInfo | None:
         price_usd=_decimal(value.get("price_usd")),
         currency=_optional_text(value.get("currency")),
         unit=_optional_text(value.get("unit")),
+        prices=_price_map(value.get("prices")),
+        prices_usd=_price_map(value.get("prices_usd")),
     )
+
+
+def _price_map(value: object) -> dict[str, Decimal] | None:
+    """``prices`` or ``prices_usd``: every value is a JSON number token. One that is not drops the map."""
+    if not isinstance(value, dict) or not value:
+        return None
+    parsed: dict[str, Decimal] = {}
+    for key, item in value.items():
+        number = _decimal(item)
+        if not isinstance(key, str) or number is None:
+            return None
+        parsed[key] = number
+    return parsed
 
 
 def _decimal(value: object) -> Decimal | None:

@@ -107,6 +107,10 @@ def _price(info: PriceInfo) -> dict[str, object]:
         advertised["currency"] = info.currency
     if info.unit is not None:
         advertised["unit"] = info.unit
+    if info.prices is not None:
+        advertised["prices"] = info.prices
+    if info.prices_usd is not None:
+        advertised["prices_usd"] = info.prices_usd
     return advertised
 
 

@@ -68,5 +68,6 @@ left open is in [milestones.md](product-specs/milestones.md#carried-forward-to-m
 | ISS-27 Persistent application endpoints (sessions) | [active/iss-27-persistent-endpoints.md](exec-plans/active/iss-27-persistent-endpoints.md) | John (Mike reviews) |
 | ISS-28 Failure classification and recovery across baseline modes | [active/iss-28-failure-recovery.md](exec-plans/active/iss-28-failure-recovery.md) | John (Mike reviews) |
 | ISS-30 The same authorized journey through MCP | [active/iss-30-mcp.md](exec-plans/active/iss-30-mcp.md) | John (Mike reviews) |
+| Token-priced payments (D88; extends D62 and D53) | [active/token-payments.md](exec-plans/active/token-payments.md) | Mike reviews |
 
 Nothing closes without Mike's review. Josh reviews engine code.
